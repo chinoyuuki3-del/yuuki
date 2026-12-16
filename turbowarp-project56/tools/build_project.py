@@ -17,7 +17,7 @@ def build(source, destination, version):
         data.setdefault('extensionURLs',{})[ext]=f'https://extensions.turbowarp.org/{ext}.js'
     broadcast_id='p56-update-check-broadcast'
     stage.setdefault('broadcasts',{})[broadcast_id]='P56 更新を確認'
-    vars={k:[n,v] for k,n,v in [('p56-current','現在の版',version),('p56-latest','最新の版',''),('p56-busy','更新処理中',0)]}
+    vars={k:[n,v] for k,n,v in [('p56-current','現在の版',version),('p56-latest','最新の版',''),('p56-busy','更新処理中',0),('p56-download','ダウンロード要求',0)]}
     B={}; serial=0
     def blk(op,inputs=None,fields=None,top=False,x=0,y=0):
         nonlocal serial
@@ -57,9 +57,9 @@ def build(source, destination, version):
         if no: B[i]['inputs']['SUBSTACK2']=[2,no]; B[no]['parent']=i
         return i
     def broadcast(): return blk('event_broadcast',{'BROADCAST_INPUT':[1,[11,'P56 更新を確認',broadcast_id]]})
-    chain(blk('event_whenflagclicked',top=True,x=20,y=20),setvar('p56-current',version),setvar('p56-busy',0),setvar('p56-latest',''),broadcast())
-    chain(blk('event_whenthisspriteclicked',top=True,x=370,y=20),broadcast())
-    chain(blk('event_whenkeypressed',fields={'KEY_OPTION':['u',None]},top=True,x=370,y=140),broadcast())
+    chain(blk('event_whenflagclicked',top=True,x=20,y=20),setvar('p56-current',version),setvar('p56-busy',0),setvar('p56-latest',''),setvar('p56-download',0),broadcast())
+    chain(blk('event_whenthisspriteclicked',top=True,x=370,y=20),branch(eq(var('p56-busy'),0),chain(setvar('p56-download',1),broadcast())))
+    chain(blk('event_whenkeypressed',fields={'KEY_OPTION':['u',None]},top=True,x=370,y=140),branch(eq(var('p56-busy'),0),chain(setvar('p56-download',1),broadcast())))
     # URL is always built from a positive integer, never accepted from the network.
     filename=join(join('project-',var('p56-latest')),'.sb3')
     download_url=join(BASE+'releases/',filename)
@@ -67,12 +67,12 @@ def build(source, destination, version):
     dl=blk('files_downloadURL',{'url':val(download_url),'file':val(download_name)})
     B[download_url]['parent']=dl; B[download_name]['parent']=dl
     download=chain(say(join('新しいバージョン: ',var('p56-latest')),1),dl,say('保存画面を確認してね！',3))
-    newer=branch(gt(var('p56-latest'),var('p56-current')),download,say('最新版を使っています！',2))
+    newer=branch(gt(var('p56-latest'),var('p56-current')),branch(eq(var('p56-download'),1),download,say(join(join('新版 v',var('p56-latest')),'  が利用できます。UPDATEを押して保存。'),4)),say('最新版を使っています！',2))
     valid=and_(and_(gt(var('p56-latest'),0),lt(var('p56-latest'),1000000)),eq(var('p56-latest'),round_(var('p56-latest'))))
     check=branch(valid,chain(setvar('p56-latest',round_(var('p56-latest'))),newer),say('更新情報を取得できません。Uキーで再試行。',3))
     fetch=reporter('fetch_get',URL=BASE+'version.txt')
     # Keep the first status brief. An in-progress request cannot be duplicated.
-    action=chain(setvar('p56-busy',1),say('アップデートを確認中…',0.2),setvar('p56-latest',fetch),check,setvar('p56-busy',0))
+    action=chain(setvar('p56-busy',1),say('アップデートを確認中…',0.2),setvar('p56-latest',fetch),check,setvar('p56-download',0),setvar('p56-busy',0))
     chain(blk('event_whenbroadcastreceived',fields={'BROADCAST_OPTION':['P56 更新を確認',broadcast_id]},top=True,x=20,y=270),branch(eq(var('p56-busy'),0),action))
     svg=f'''<svg xmlns="http://www.w3.org/2000/svg" width="132" height="32" viewBox="0 0 132 32"><rect x="1" y="1" width="130" height="30" rx="9" fill="#123b60" stroke="#7ce6ff" stroke-width="2"/><path d="M17 7a8 8 0 1 1-7 5M7 7v6h6" stroke="#7ce6ff" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/><text x="32" y="20" font-family="sans-serif" font-size="12" font-weight="bold" fill="#fff">UPDATE v{version}</text></svg>'''.encode()
     md5=hashlib.md5(svg).hexdigest(); assets[md5+'.svg']=svg

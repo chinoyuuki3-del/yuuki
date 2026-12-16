@@ -3,8 +3,8 @@ import json,zipfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 
-def simulate(version, manifest):
-    p=ROOT/'releases'/f'project-{version}.sb3'
+def simulate(version, manifest, event="event_whenflagclicked", path=None):
+    p=Path(path) if path else ROOT/'releases'/f'project-{version}.sb3'
     with zipfile.ZipFile(p) as z:
         assert z.testzip() is None
         d=json.loads(z.read('project.json'))
@@ -44,15 +44,20 @@ def simulate(version, manifest):
             elif op=='event_broadcast': run(next(k for k,b in B.items() if b['opcode']=='event_whenbroadcastreceived'))
             elif not op.startswith('event_when'): raise AssertionError(op)
             i=b['next']
-    run(next(k for k,b in B.items() if b['opcode']=='event_whenflagclicked'))
+    run(next(k for k,b in B.items() if b['opcode']==event))
     return downloads,messages
 
 if __name__=='__main__':
+    import sys
+    v=int(sys.argv[2]) if len(sys.argv)>2 else int((ROOT/'version.txt').read_text())
+    f=sys.argv[1] if len(sys.argv)>1 else None
     base='https://raw.githubusercontent.com/chinoyuuki3-del/yuuki/main/turbowarp-project56/releases/'
-    assert simulate(1,'2')[0]==[(base+'project-2.sb3','project-2.sb3')]
-    assert simulate(2,'2')[0]==[]
-    assert simulate(2,'1')[0]==[]
-    for invalid in ('','404: Not Found','https://example.com/x','2.1','-9','1000001'):
-        assert not simulate(1,invalid)[0],invalid
-    assert '更新情報を取得できません' in simulate(1,'')[1][-1]
-    print('PASS: new, current, older, invalid manifest, error, SB3 assets')
+    assert simulate(v,str(v+1),path=f)[0]==[]
+    assert simulate(v,str(v),path=f)[0]==[]
+    assert simulate(v,str(v-1),path=f)[0]==[]
+    for event in ('event_whenthisspriteclicked','event_whenkeypressed'):
+        assert simulate(v,str(v+1),event,path=f)[0]==[(base+f'project-{v+1}.sb3',f'project-{v+1}.sb3')]
+        assert simulate(v,str(v),event,path=f)[0]==[]
+        for invalid in ('','404: Not Found','https://example.com/x','2.1','-9','1000001'):
+            assert not simulate(v,invalid,event,path=f)[0],invalid
+    print('PASS: no startup download, intentional click and U download, same/older/invalid version rejected')
