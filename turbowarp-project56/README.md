@@ -1,22 +1,24 @@
 # プロジェクト56 — TurboWarp 更新配布
 
-**最新版：v2（アップデート動作確認用）**
+## ダウンロード
 
-- [最新版 v2 をダウンロード](releases/project-2.sb3?raw=true)
-- [更新動作の確認用 v1 をダウンロード](releases/project-1.sb3?raw=true)
+- [最新版のバージョンとダウンロードURL](latest.json)
 - [更新データ（version.txt）](version.txt)
+- [最新SB3の配布フォルダ](releases/)
 
-## 使い方
+UPDATEボタンまたはUキーで再確認できます。緑の旗でも更新確認を行います。最新版があれば、自動でGitHubから新しいSB3をダウンロードします。保存されたファイルはTurboWarpで開き直してください。
 
-1. TurboWarpで v1 を開き、緑の旗を押します。
-2. Fetch 拡張機能が GitHub の version.txt を読み取り、最新版 v2 を検出します。
-3. Files 拡張機能が GitHub から最新版の SB3 をダウンロードします。TurboWarp やブラウザの確認画面が出る場合は、URL を確認してから許可してください。
-4. 保存された SB3 を TurboWarp で開き直します。v2 では「最新版を使っています！」と表示されます。
+## 管理者：GitHubの画面からアップデート
 
-ステージの UPDATE ボタンまたは U キーから再確認できます。元のゲームのスクリプトは変更していません（未接続だった Fetch のサンプルブロックのみ削除）。v1 と v2 のゲーム自体は同じで、更新の動作確認用にバージョン番号だけ変えています。
+[新しいリリースを作成](https://github.com/chinoyuuki3-del/yuuki/releases/new)
 
-## 次の版を公開する
+1. Tag（タグ）に `project56-v3` のように、現在の版より大きい番号を設定し、mainを選びます。
+2. Release title（タイトル）は自由に入力します。
+3. 編集した `.sb3` を下の添付欄にドラッグ＆ドロップします。添付は1個、25MBまでです。
+4. Publish releaseを押します。自動処理の状況は[Actions](https://github.com/chinoyuuki3-del/yuuki/actions)から確認できます。
 
-TurboWarp で編集した SB3 を保存し、リポジトリのこのフォルダで `python tools/publish.py 編集したファイル.sb3` を実行します。更新スプライトのバージョンが設定された新しい `releases/project-N.sb3` と `version.txt` が生成されます。両方を同じコミットで公開してください。README の最新版リンクも変更してください。
+既に専用incomingフォルダにSB3をアップロードしている場合は、添付の代わりに説明欄へ `URL: https://raw.githubusercontent.com/chinoyuuki3-del/yuuki/main/turbowarp-project56/incoming/ファイル名.sb3` の形式（ファイル名は半角英数字）で指定できます。外部サイトのURLは受け付けません。
 
-このプロジェクトは数値のバージョンを読み取り、同じ GitHub フォルダの SB3 のみを取得します。自動で開いたり上書きしたりせず、元のプロジェクトを残します。ネットワークアクセスやファイルの保存は TurboWarp の標準権限確認に従います。
+自動処理はファイル構造とバージョンを検査し、新版SB3と `version.txt`、`latest.json` を同じコミットで公開します。旧版は配布フォルダから削除されます。過去のGit履歴や元のリリース添付はバックアップとして残ります。公開済みのファイル以外は変更しません。
+
+元のゲームは維持され、更新確認にはTurboWarpのFetchとFiles拡張機能を利用しています。
