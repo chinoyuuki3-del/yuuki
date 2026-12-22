@@ -24,7 +24,17 @@ function allowedRequest(raw) {
       (!u.port || u.port==='443') && hosts.has(u.hostname);
   } catch {return false;}
 }
-async function openBrowser(site) {
+const pageHosts=new Set(['www.wikipedia.org','en.wikipedia.org','ja.wikipedia.org','de.wikipedia.org',
+  'fr.wikipedia.org','es.wikipedia.org','ru.wikipedia.org','www.nasa.gov','www.iana.org','example.com']);
+function allowedPage(raw){
+  if(typeof raw!=='string' || raw.length>2048 || !allowedRequest(raw))return false;
+  try{return pageHosts.has(new URL(raw).hostname);}catch{return false;}
+}
+function isLoginUrl(raw){
+  try{return /(?:^|[^a-z0-9])(login|userlogin|log-in|signin|sign-in|oauth|authorize|authenticate|password)(?:[^a-z0-9]|$)/i.test(new URL(raw).pathname);}
+  catch{return true;}
+}
+async function openBrowser(target) {
   const chromium=(await import('@sparticuz/chromium')).default;
   const {chromium:playwright}=require('playwright-core');
   const proxyUrl=process.env.HTTPS_PROXY || process.env.https_proxy;
@@ -36,27 +46,42 @@ async function openBrowser(site) {
   }
   const browser=await playwright.launch({
     ...(proxy?{proxy}:{}),executablePath:await chromium.executablePath(),
-    args:chromium.args,headless:true,timeout:30000
+    args:chromium.args.filter(a=>a!=='--disable-web-security' && a!=='--disable-site-isolation-trials'),headless:true,timeout:30000
   });
   try {
     const context=await browser.newContext({
       viewport:{width:1100,height:720},deviceScaleFactor:1,
-      javaScriptEnabled:false,serviceWorkers:'block',acceptDownloads:false,
+      javaScriptEnabled:true,serviceWorkers:'block',acceptDownloads:false,
       ignoreHTTPSErrors:Boolean(proxy)
     });
     await context.route('**/*',route=>{
       const req=route.request();
-      return req.method()==='GET' && allowedRequest(req.url()) ? route.continue() : route.abort();
+      const isNavigation=req.isNavigationRequest();
+      return req.method()==='GET' && allowedRequest(req.url()) &&
+        (!isNavigation || (allowedPage(req.url()) && !isLoginUrl(req.url()))) ? route.continue() : route.abort();
     });
+    await context.routeWebSocket('**/*',ws=>ws.close());
     const tab=await context.newPage();
     context.on('page',other=>{if(other!==tab)other.close().catch(()=>{});});
-    await tab.goto(sites[site],{waitUntil:'domcontentloaded',timeout:25000});
+    await tab.goto(target,{waitUntil:'domcontentloaded',timeout:25000});
     await tab.waitForTimeout(800);
     return {
       async action(a){
         if(a.type==='click') await tab.mouse.click(a.x,a.y);
         else if(a.type==='scroll') await tab.mouse.wheel(0,a.dy);
-        else if(a.type==='text') await tab.keyboard.insertText(a.text);
+        else if(a.type==='navigate'){
+          await tab.goto(a.url,{waitUntil:'domcontentloaded',timeout:25000});
+        }
+        else if(a.type==='text'){
+          const editable=await tab.evaluate(()=>{
+            const e=document.activeElement;
+            return !!e && (e.isContentEditable || e.tagName==='TEXTAREA' ||
+              (e.tagName==='INPUT' && !['password','hidden','file'].includes(e.type))) &&
+              !/(password|username|email|one-time-code|cc-)/i.test(e.autocomplete||'');
+          });
+          if(!editable)throw Error('この入力欄には入力できません。');
+          await tab.keyboard.insertText(a.text);
+        }
         else if(a.type==='key') await tab.keyboard.press(a.key);
         else if(a.type==='back') await tab.goBack({waitUntil:'domcontentloaded',timeout:12000}).catch(()=>{});
         else if(a.type==='forward') await tab.goForward({waitUntil:'domcontentloaded',timeout:12000}).catch(()=>{});
@@ -85,6 +110,7 @@ async function openBrowser(site) {
 }
 function validAction(a){
   if(!a || typeof a!=='object')return false;
+  if(a.type==='navigate')return allowedPage(a.url) && !isLoginUrl(a.url);
   if(a.type==='click')return Number.isInteger(a.x)&&a.x>=0&&a.x<1100&&Number.isInteger(a.y)&&a.y>=0&&a.y<720;
   if(a.type==='scroll')return Number.isInteger(a.dy)&&Math.abs(a.dy)<=1500;
   if(a.type==='text')return typeof a.text==='string'&&a.text.length>0&&a.text.length<=200;
@@ -135,19 +161,20 @@ function createApp(factory=openBrowser){
     let body;
     try{body=await readBody(req);}catch{return json(res,400,{error:'入力が無効です。'});}
     if(url.pathname==='/api/session'){
-      if(!Object.hasOwn(sites,body.site))return json(res,400,{error:'サイトを選んでください。'});
+      const target=body && (body.url || (Object.hasOwn(sites,body.site) ? sites[body.site] : ''));
+      if(!allowedPage(target) || isLoginUrl(target))return json(res,400,{error:'対応する公開サイトの HTTPS URL を入力してください。ログインは元サイトで開いてください。'});
       if(opening || sessions.size)return json(res,429,{error:'ブラウザ使用中です。少し待ってから試してください。'});
       opening=true;
       let browser;
       try{
-        browser=await factory(body.site);
+        browser=await factory(target);
         const result=await browser.capture();
         const id=randomBytes(32).toString('hex');
         sessions.set(id,{browser,last:Date.now(),created:Date.now(),busy:false});
         return shot(res,id,result);
       }catch(e){
         if(browser)await browser.close().catch(()=>{});
-        console.error('Open failed:',e.message);
+        console.error('Browser open failed');
         return json(res,502,{error:'サイトを開けませんでした。'});
       }finally{opening=false;}
     }
@@ -164,7 +191,7 @@ function createApp(factory=openBrowser){
       s.last=Date.now();
       return shot(res,id,result);
     }catch(e){
-      console.error('Action failed:',e.message);
+      console.error('Browser action failed');
       await close(id);
       return json(res,502,{error:'操作できませんでした。もう一度開いてください。'});
     }finally{s.busy=false;}
@@ -173,4 +200,4 @@ function createApp(factory=openBrowser){
   return server;
 }
 if(require.main===module)createApp().listen(Number(process.env.PORT||3000),'0.0.0.0',()=>console.log('Interactive preview listening'));
-module.exports={createApp,allowedRequest,validAction};
+module.exports={createApp,allowedRequest,allowedPage,isLoginUrl,validAction};
