@@ -9,12 +9,12 @@
 <main>
 <small>SERVER NETWORK DEMO</small>
 <h1>Render 通信デモ</h1>
-<p>ボタンを押すと、このページのサーバーが GitHub の公開 API に通信し、結果を返します。</p>
-<div class="route"><div class="box">自分の<br>ブラウザ</div><span class="arrow">→</span><div class="box">Render<br>サーバー</div><span class="arrow">→</span><div class="box">公開 API</div></div>
+<p>ボタンを押すと、このページのサーバーが Example.com の公開ページ に通信し、結果を返します。</p>
+<div class="route"><div class="box">自分の<br>ブラウザ</div><span class="arrow">→</span><div class="box">Render<br>サーバー</div><span class="arrow">→</span><div class="box">公開ページ</div></div>
 <button id="run">サーバー通信を試す</button>
 <p id="state" role="status">待機中</p>
 <pre id="result">ここに結果が表示されます。</pre>
-<small>通信先は固定の公開 API です。実行環境がローカルの場合はローカル PC が通信します。</small>
+<small>通信先は固定の公開ページ です。実行環境がローカルの場合はローカル PC が通信します。</small>
 </main>
 <script>
 const button=document.getElementById('run'), state=document.getElementById('state'), result=document.getElementById('result');
