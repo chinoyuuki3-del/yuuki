@@ -52,7 +52,6 @@ async function openBrowser(site) {
     context.on('page',other=>{if(other!==tab)other.close().catch(()=>{});});
     await tab.goto(sites[site],{waitUntil:'domcontentloaded',timeout:25000});
     await tab.waitForTimeout(800);
-    const cdp=await context.newCDPSession(tab);
     return {
       async action(a){
         if(a.type==='click') await tab.mouse.click(a.x,a.y);
@@ -65,14 +64,20 @@ async function openBrowser(site) {
         await tab.waitForTimeout(700);
       },
       async capture(){
-        let timer;
-        try{
-          const shot=await Promise.race([
-            cdp.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false}),
-            new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Capture timeout')),20000);})
-          ]);
-          return {image:Buffer.from(shot.data,'base64'),url:tab.url()};
-        }finally{clearTimeout(timer);}
+        let lastError;
+        for(let attempt=0;attempt<4;attempt++){
+          let cdp,timer;
+          try{
+            cdp=await context.newCDPSession(tab);
+            const shot=await Promise.race([
+              cdp.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false}),
+              new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Capture timeout')),20000);})
+            ]);
+            return {image:Buffer.from(shot.data,'base64'),url:tab.url()};
+          }catch(e){lastError=e;await tab.waitForTimeout(700).catch(()=>{});}
+          finally{clearTimeout(timer);if(cdp)await cdp.detach().catch(()=>{});}
+        }
+        throw lastError;
       },
       close:()=>browser.close()
     };
