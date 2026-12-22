@@ -2,102 +2,170 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
-const page = fs.readFileSync(path.join(__dirname, 'index.html'));
+const {randomBytes} = require('node:crypto');
+const page = fs.readFileSync(path.join(__dirname,'index.html'));
 const sites = Object.freeze({
-  wikipedia: { name:'Wikipedia', url:'https://www.wikipedia.org/' },
-  nasa: { name:'NASA', url:'https://www.nasa.gov/' },
-  iana: { name:'IANA', url:'https://www.iana.org/' },
-  example: { name:'Example.com', url:'https://example.com/' }
+  wikipedia:'https://www.wikipedia.org/',
+  nasa:'https://www.nasa.gov/',
+  iana:'https://www.iana.org/',
+  example:'https://example.com/'
 });
-const allowedHosts = new Set([
-  'www.wikipedia.org','www.nasa.gov','www.iana.org','example.com',
-  'images-assets.nasa.gov','science.nasa.gov','www3.nasa.gov',
-  'upload.wikimedia.org','www.wikimedia.org','commons.wikimedia.org'
+const hosts = new Set([
+  'www.wikipedia.org','en.wikipedia.org','ja.wikipedia.org','de.wikipedia.org',
+  'fr.wikipedia.org','es.wikipedia.org','ru.wikipedia.org',
+  'www.nasa.gov','www.iana.org','example.com','images-assets.nasa.gov',
+  'science.nasa.gov','www3.nasa.gov','upload.wikimedia.org',
+  'www.wikimedia.org','commons.wikimedia.org'
 ]);
 function allowedRequest(raw) {
   try {
-    const u = new URL(raw);
-    return u.protocol === 'https:' && !u.username && !u.password &&
-      (!u.port || u.port === '443') && allowedHosts.has(u.hostname);
-  } catch { return false; }
+    const u=new URL(raw);
+    return u.protocol==='https:' && !u.username && !u.password &&
+      (!u.port || u.port==='443') && hosts.has(u.hostname);
+  } catch {return false;}
 }
-let rendering = false;
-const cache = new Map();
-async function renderPreview(site, offset) {
-  const key = site + ':' + offset;
-  const hit = cache.get(key);
-  if (hit && Date.now() - hit.time < 60000) return hit.image;
-  if (rendering) throw Object.assign(Error('描画中です。少し待ってください。'), { busy:true });
-  rendering = true;
-  let browser;
-  try {
-    const chromium = (await import('@sparticuz/chromium')).default;
-    const {chromium: playwright} = require('playwright-core');
-    const proxyUrl = process.env.HTTPS_PROXY || process.env.https_proxy;
-    let proxy;
-    if (proxyUrl) {
-      const p = new URL(proxyUrl);
-      proxy = {server:p.protocol+'//'+p.host};
-      if (p.username) { proxy.username=decodeURIComponent(p.username); proxy.password=decodeURIComponent(p.password); }
-    }
-    browser = await playwright.launch({
-      ...(proxy ? {proxy} : {}),
-      executablePath: await chromium.executablePath(),
-      args: chromium.args, headless:true, timeout:30000
-    });
-    const context = await browser.newContext({
-      viewport:{width:1100,height:720}, deviceScaleFactor:1,
-      ignoreHTTPSErrors:Boolean(proxy), javaScriptEnabled:false, serviceWorkers:'block', acceptDownloads:false
-    });
-    await context.route('**/*', route => allowedRequest(route.request().url())
-      ? route.continue() : route.abort());
-    const tab = await context.newPage();
-    await tab.goto(sites[site].url, {waitUntil:'domcontentloaded', timeout:20000});
-    await tab.waitForTimeout(1200);
-    if (offset) await tab.evaluate(y => window.scrollTo(0, y), offset);
-    const cdp = await context.newCDPSession(tab);
-    const capture = await Promise.race([
-      cdp.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false}),
-      new Promise((_,reject)=>{ const timer=setTimeout(()=>reject(Error('Capture timeout')),20000);timer.unref(); })
-    ]);
-    const image = Buffer.from(capture.data,'base64');
-    if (cache.size >= 12) cache.delete(cache.keys().next().value);
-    cache.set(key, {time:Date.now(),image});
-    return image;
-  } finally {
-    if (browser) await browser.close().catch(()=>{});
-    rendering = false;
+async function openBrowser(site) {
+  const chromium=(await import('@sparticuz/chromium')).default;
+  const {chromium:playwright}=require('playwright-core');
+  const proxyUrl=process.env.HTTPS_PROXY || process.env.https_proxy;
+  let proxy;
+  if(proxyUrl){
+    const p=new URL(proxyUrl);
+    proxy={server:p.protocol+'//'+p.host};
+    if(p.username){proxy.username=decodeURIComponent(p.username);proxy.password=decodeURIComponent(p.password);}
   }
+  const browser=await playwright.launch({
+    ...(proxy?{proxy}:{}),executablePath:await chromium.executablePath(),
+    args:chromium.args,headless:true,timeout:30000
+  });
+  try {
+    const context=await browser.newContext({
+      viewport:{width:1100,height:720},deviceScaleFactor:1,
+      javaScriptEnabled:false,serviceWorkers:'block',acceptDownloads:false,
+      ignoreHTTPSErrors:Boolean(proxy)
+    });
+    await context.route('**/*',route=>{
+      const req=route.request();
+      return req.method()==='GET' && allowedRequest(req.url()) ? route.continue() : route.abort();
+    });
+    const tab=await context.newPage();
+    context.on('page',other=>{if(other!==tab)other.close().catch(()=>{});});
+    await tab.goto(sites[site],{waitUntil:'domcontentloaded',timeout:25000});
+    await tab.waitForTimeout(800);
+    const cdp=await context.newCDPSession(tab);
+    return {
+      async action(a){
+        if(a.type==='click') await tab.mouse.click(a.x,a.y);
+        else if(a.type==='scroll') await tab.mouse.wheel(0,a.dy);
+        else if(a.type==='text') await tab.keyboard.insertText(a.text);
+        else if(a.type==='key') await tab.keyboard.press(a.key);
+        else if(a.type==='back') await tab.goBack({waitUntil:'domcontentloaded',timeout:12000}).catch(()=>{});
+        else if(a.type==='forward') await tab.goForward({waitUntil:'domcontentloaded',timeout:12000}).catch(()=>{});
+        else if(a.type==='reload') await tab.reload({waitUntil:'domcontentloaded',timeout:15000}).catch(()=>{});
+        await tab.waitForTimeout(700);
+      },
+      async capture(){
+        let timer;
+        try{
+          const shot=await Promise.race([
+            cdp.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false}),
+            new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Capture timeout')),20000);})
+          ]);
+          return {image:Buffer.from(shot.data,'base64'),url:tab.url()};
+        }finally{clearTimeout(timer);}
+      },
+      close:()=>browser.close()
+    };
+  }catch(e){await browser.close().catch(()=>{});throw e;}
 }
-function createApp(renderer = renderPreview) {
-  return http.createServer(async (req,res) => {
-    res.setHeader('X-Content-Type-Options','nosniff');
-    res.setHeader('Cache-Control','no-store');
-    let url;
-    try { url = new URL(req.url,'http://localhost'); }
-    catch { res.writeHead(400);return res.end(); }
-    if (req.method === 'GET' && url.pathname === '/') {
-      res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});return res.end(page);
-    }
-    if (req.method === 'GET' && url.pathname === '/api/preview') {
-      const site = url.searchParams.get('site');
-      const offset = Number(url.searchParams.get('offset') || 0);
-      if (!Object.hasOwn(sites,site) || !Number.isInteger(offset) || offset < 0 || offset > 3000) {
-        res.writeHead(400);return res.end('Invalid site or offset');
-      }
-      try {
-        const image = await renderer(site,offset);
-        res.writeHead(200,{'Content-Type':'image/png'});return res.end(image);
-      } catch (e) {
-        console.error('Preview failed:',e.message);
-        res.writeHead(e.busy ? 429 : 502,{'Content-Type':'text/plain; charset=utf-8'});
-        return res.end(e.busy ? e.message : 'ページを描画できませんでした。別のサイトで試してください。');
-      }
-    }
-    res.writeHead(404);res.end('Not found');
+function validAction(a){
+  if(!a || typeof a!=='object')return false;
+  if(a.type==='click')return Number.isInteger(a.x)&&a.x>=0&&a.x<1100&&Number.isInteger(a.y)&&a.y>=0&&a.y<720;
+  if(a.type==='scroll')return Number.isInteger(a.dy)&&Math.abs(a.dy)<=1500;
+  if(a.type==='text')return typeof a.text==='string'&&a.text.length>0&&a.text.length<=200;
+  if(a.type==='key')return ['Enter','Backspace','Tab','Escape','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End'].includes(a.key);
+  return ['back','forward','reload'].includes(a.type);
+}
+function readBody(req){
+  return new Promise((resolve,reject)=>{
+    let data='';
+    req.on('data',chunk=>{data+=chunk;if(data.length>2048){reject(Error('Body too large'));req.destroy();}});
+    req.on('end',()=>{try{resolve(JSON.parse(data||'{}'));}catch{reject(Error('Invalid JSON'));}});
+    req.on('error',reject);
   });
 }
-if (require.main === module) {
-  createApp().listen(Number(process.env.PORT || 3000),'0.0.0.0',()=>console.log('Preview server listening'));
+function createApp(factory=openBrowser){
+  const sessions=new Map();
+  let opening=false;
+  async function close(id){
+    const s=sessions.get(id);
+    if(!s)return;
+    sessions.delete(id);
+    await s.browser.close().catch(()=>{});
+  }
+  const sweep=setInterval(()=>{
+    const now=Date.now();
+    for(const [id,s] of sessions)if(!s.busy && (now-s.last>90000 || now-s.created>300000))void close(id);
+  },15000);
+  sweep.unref();
+  function json(res,code,data){
+    res.writeHead(code,{'Content-Type':'application/json; charset=utf-8'});
+    res.end(JSON.stringify(data));
+  }
+  function shot(res,id,result){
+    res.writeHead(200,{'Content-Type':'image/png','X-Session-Id':id,'X-Page-Url':encodeURIComponent(result.url)});
+    res.end(result.image);
+  }
+  const server=http.createServer(async(req,res)=>{
+    res.setHeader('X-Content-Type-Options','nosniff');
+    res.setHeader('Cache-Control','no-store');
+    const url=new URL(req.url,'http://localhost');
+    if(req.method==='GET' && url.pathname==='/'){
+      res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});return res.end(page);
+    }
+    if(req.method!=='POST' || !['/api/session','/api/action','/api/close'].includes(url.pathname))
+      return json(res,404,{error:'Not found'});
+    if(req.headers['sec-fetch-site']==='cross-site' || !req.headers['content-type']?.startsWith('application/json'))
+      return json(res,403,{error:'リクエストを拒否しました。'});
+    let body;
+    try{body=await readBody(req);}catch{return json(res,400,{error:'入力が無効です。'});}
+    if(url.pathname==='/api/session'){
+      if(!Object.hasOwn(sites,body.site))return json(res,400,{error:'サイトを選んでください。'});
+      if(opening || sessions.size)return json(res,429,{error:'ブラウザ使用中です。少し待ってから試してください。'});
+      opening=true;
+      let browser;
+      try{
+        browser=await factory(body.site);
+        const result=await browser.capture();
+        const id=randomBytes(32).toString('hex');
+        sessions.set(id,{browser,last:Date.now(),created:Date.now(),busy:false});
+        return shot(res,id,result);
+      }catch(e){
+        if(browser)await browser.close().catch(()=>{});
+        console.error('Open failed:',e.message);
+        return json(res,502,{error:'サイトを開けませんでした。'});
+      }finally{opening=false;}
+    }
+    const id=req.headers['x-session-id'];
+    const s=sessions.get(id);
+    if(!s)return json(res,410,{error:'接続が切れました。もう一度開いてください。'});
+    if(s.busy)return json(res,429,{error:'操作中です。少し待ってください。'});
+    if(url.pathname==='/api/close'){await close(id);return json(res,200,{ok:true});}
+    if(!validAction(body))return json(res,400,{error:'操作が無効です。'});
+    s.busy=true;
+    try{
+      await s.browser.action(body);
+      const result=await s.browser.capture();
+      s.last=Date.now();
+      return shot(res,id,result);
+    }catch(e){
+      console.error('Action failed:',e.message);
+      await close(id);
+      return json(res,502,{error:'操作できませんでした。もう一度開いてください。'});
+    }finally{s.busy=false;}
+  });
+  server.on('close',()=>{clearInterval(sweep);for(const id of sessions.keys())void close(id);});
+  return server;
 }
-module.exports = {createApp,allowedRequest};
+if(require.main===module)createApp().listen(Number(process.env.PORT||3000),'0.0.0.0',()=>console.log('Interactive preview listening'));
+module.exports={createApp,allowedRequest,validAction};
