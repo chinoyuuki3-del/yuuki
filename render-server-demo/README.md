@@ -1,16 +1,7 @@
-# Render 通信デモ
+# Render サイト画面プレビュー
 
-ブラウザからサーバーにリクエストし、サーバーが Example.com の公開ページ に通信します。通信先は固定です。
+Render の Chromium で許可済み公開サイトを描画して PNG を返します。JavaScript は無効です。ログインやサイト操作には対応しません。
 
-## PC で試す
+Node.js 22 以上の Linux で `npm ci`、`npm start` を実行し http://localhost:3000 を開きます。テストは `npm test` です。
 
-Node.js 18 以上でこのフォルダを開き、`npm start` を実行します。ブラウザで http://localhost:3000 を開きます。テストは `npm test` です。
-
-## Render に配置する
-
-1. このフォルダの中身を GitHub リポジトリに置きます。
-2. Render で Web Service を作り、そのリポジトリを選びます。
-3. Runtime は Node、Build Command は `npm install`、Start Command は `npm start` にします。サブフォルダに置いた場合は Root Directory も設定します。
-4. 利用可能なプランと料金を確認して作成します。公開 URL を開いてボタンを押します。
-
-公開ページ の制限やネットワーク障害で失敗することがあります。学校や家庭のアクセス制限を解除する機能はありません。
+Render Web Service の Build Command は `npm ci`、Start Command は `npm start` です。サイトは server.js の sites と allowedHosts で管理します。外部サイトの応答や Chromium の起動状況によって描画が失敗する場合があります。
