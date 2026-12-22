@@ -55,7 +55,12 @@ async function renderPreview(site, offset) {
     await tab.goto(sites[site].url, {waitUntil:'domcontentloaded', timeout:20000});
     await tab.waitForTimeout(1200);
     if (offset) await tab.evaluate(y => window.scrollTo(0, y), offset);
-    const image = await tab.screenshot({type:'png', timeout:12000});
+    const cdp = await context.newCDPSession(tab);
+    const capture = await Promise.race([
+      cdp.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false}),
+      new Promise((_,reject)=>{ const timer=setTimeout(()=>reject(Error('Capture timeout')),20000);timer.unref(); })
+    ]);
+    const image = Buffer.from(capture.data,'base64');
     if (cache.size >= 12) cache.delete(cache.keys().next().value);
     cache.set(key, {time:Date.now(),image});
     return image;
