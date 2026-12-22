@@ -1,6 +1,6 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {createApp,allowedRequest,validAction}=require('./server');
+const {createApp,allowedRequest,allowedPage,isLoginUrl,validAction}=require('./server');
 test('only approved HTTPS hosts and bounded actions',()=>{
   assert.equal(allowedRequest('https://ja.wikipedia.org/'),true);
   for(const url of ['http://127.0.0.1/','https://example.com.evil.test/','https://example.com@evil.test/','file:///etc/passwd'])
@@ -32,4 +32,12 @@ test('session lifecycle and input validation',async()=>{
     assert.equal((await post('/api/close',{},id)).status,200);assert.ok(closed);
     assert.equal((await post('/api/action',{type:'back'},id)).status,410);
   }finally{await new Promise(r=>server.close(r));}
+});
+
+test('URL navigation and login protection',()=>{
+  assert.equal(allowedPage('https://ja.wikipedia.org/wiki/東京'),true);
+  assert.equal(validAction({type:'navigate',url:'https://www.iana.org/domains/reserved'}),true);
+  assert.equal(validAction({type:'navigate',url:'https://127.0.0.1/'}),false);
+  assert.equal(validAction({type:'navigate',url:'https://en.wikipedia.org/wiki/Special:UserLogin'}),false);
+  assert.equal(isLoginUrl('https://www.nasa.gov/login'),true);
 });
