@@ -2,56 +2,84 @@
 <html lang="ja">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Render サイト画面プレビュー</title>
+<title>Render 操作ブラウザ</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#101522;color:#edf3ff;font:16px system-ui,sans-serif}main{max-width:1150px;margin:3vh auto;padding:20px}h1{font-size:clamp(24px,5vw,38px);margin:12px 0}p,small{color:#b7c6de;line-height:1.6}.controls{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:20px 0}button,select{font:inherit;border:1px solid #465774;border-radius:10px;padding:12px;background:#202b40;color:white}button{cursor:pointer;background:#77dcff;color:#101522;font-weight:bold}button:disabled{opacity:.5}.screen{border:1px solid #394963;border-radius:16px;overflow:hidden;background:#202b40;min-height:130px}.bar{padding:12px 16px;background:#27334a;overflow-wrap:anywhere}img{display:block;width:100%;height:auto}img[hidden]{display:none}a{color:#77dcff}
+*{box-sizing:border-box}body{margin:0;background:#101522;color:#edf3ff;font:16px system-ui,sans-serif}main{max-width:1150px;margin:2vh auto;padding:16px}h1{font-size:clamp(24px,5vw,38px);margin:10px 0}p,small{color:#b7c6de;line-height:1.5}.controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0}button,select,input{font:inherit;border:1px solid #465774;border-radius:9px;padding:10px;background:#202b40;color:white}button{cursor:pointer;background:#77dcff;color:#101522;font-weight:bold}button:disabled{opacity:.45;cursor:default}.screen{border:1px solid #394963;border-radius:14px;overflow:hidden;background:#202b40;min-height:100px}.bar{padding:10px 14px;background:#27334a;overflow-wrap:anywhere}img{display:block;width:100%;height:auto;cursor:crosshair;touch-action:pan-y}img[hidden]{display:none}input{flex:1;min-width:100px}
 </style>
 <main>
-<small>RENDER · WEB PREVIEW</small>
-<h1>サイト画面プレビュー</h1>
-<p>Render のブラウザで公開サイトを描画して、画像で表示します。</p>
+<small>RENDER · INTERACTIVE BROWSER</small>
+<h1>操作できるサイト画面</h1>
+<p>サイトを開いて画像をクリックすると、Render 上のブラウザを操作できます。</p>
 <div class="controls">
-<label for="site">サイト</label>
-<select id="site">
-<option value="wikipedia">Wikipedia</option>
-<option value="nasa">NASA</option>
-<option value="iana">IANA</option>
-<option value="example">Example.com</option>
+<select id="site" aria-label="サイト">
+<option value="wikipedia">Wikipedia</option><option value="nasa">NASA</option>
+<option value="iana">IANA</option><option value="example">Example.com</option>
 </select>
-<button id="load">画面を描画</button>
-<button id="up" disabled>↑ 上へ</button>
-<button id="down" disabled>↓ 下へ</button>
+<button id="open">開く</button><button id="stop" disabled>終了</button>
 </div>
-<p id="status" role="status">サイトを選んで「画面を描画」を押してね。</p>
+<div class="controls">
+<button id="back" disabled>← 戻る</button><button id="forward" disabled>進む →</button>
+<button id="reload" disabled>更新</button><button id="up" disabled>↑</button><button id="down" disabled>↓</button>
+</div>
+<div class="controls">
+<input id="typing" maxlength="200" placeholder="画面内の入力欄を選んでから文字を入力">
+<button id="send" disabled>入力</button><button id="enter" disabled>Enter</button>
+</div>
+<p id="state" role="status">サイトを選んで「開く」を押してね。</p>
 <div class="screen">
-<div class="bar" id="address">プレビュー待機中</div>
-<img id="preview" hidden alt="Render で描画したサイト画面">
+<div class="bar" id="address">接続待機中</div>
+<img id="preview" hidden alt="操作するサイトの画面" draggable="false">
 </div>
-<p>表示は読み取り専用の画像です。JavaScript やログインは実行しません。描画に少し時間がかかることがあります。</p>
+<p>画像をタップしてクリック。マウスホイールや ↑↓ でスクロールできます。JavaScript は無効です。操作終了後は「終了」を押してください。</p>
 </main>
 <script>
-const urls={wikipedia:'https://www.wikipedia.org/',nasa:'https://www.nasa.gov/',iana:'https://www.iana.org/',example:'https://example.com/'};
-const site=document.querySelector('#site'),load=document.querySelector('#load'),up=document.querySelector('#up'),down=document.querySelector('#down'),status=document.querySelector('#status'),preview=document.querySelector('#preview'),address=document.querySelector('#address');
-let offset=0,active='',objectUrl='';
-async function draw(y){
- const selected=site.value;
- [site,load,up,down].forEach(x=>x.disabled=true);
- status.textContent='Render で描画中…';
+const el=id=>document.getElementById(id);
+const site=el('site'),open=el('open'),stop=el('stop'),preview=el('preview'),state=el('state'),address=el('address');
+const controls=['back','forward','reload','up','down','send','enter'].map(el);
+let session='',busy=false,objectUrl='',wheel=0,wheelTimer;
+function refresh(){
+ site.disabled=busy||!!session;open.disabled=busy||!!session;stop.disabled=busy||!session;
+ controls.forEach(b=>b.disabled=busy||!session);
+}
+async function request(path,body){
+ if(busy)return;
+ busy=true;refresh();state.textContent='Render で処理中…';
  try{
-  const res=await fetch('/api/preview?site='+selected+'&offset='+y);
-  if(!res.ok)throw Error(await res.text());
+  const res=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json',...(session?{'X-Session-Id':session}:{})},body:JSON.stringify(body)});
+  if(!res.ok){const err=await res.json().catch(()=>({error:'通信失敗'}));if(res.status===410||res.status===502){session='';preview.hidden=true;}throw Error(err.error);}
+  if(path==='/api/close'){session='';preview.hidden=true;address.textContent='接続待機中';state.textContent='終了しました。';return;}
+  session=res.headers.get('X-Session-Id')||session;
   const blob=await res.blob();
   if(objectUrl)URL.revokeObjectURL(objectUrl);
-  objectUrl=URL.createObjectURL(blob);
-  preview.src=objectUrl;preview.hidden=false;offset=y;active=selected;
-  address.textContent=urls[selected]+' · '+y+' px';
-  status.textContent='描画できました！';
- }catch(e){status.textContent='描画失敗 '+e.message;}
- finally{site.disabled=false;load.disabled=false;up.disabled=!active||offset===0;down.disabled=!active||offset>=3000;}
+  objectUrl=URL.createObjectURL(blob);preview.src=objectUrl;preview.hidden=false;
+  address.textContent=decodeURIComponent(res.headers.get('X-Page-Url')||'');
+  state.textContent='操作できます。';
+ }catch(e){state.textContent=e.message||'通信できませんでした。';}
+ finally{busy=false;refresh();}
 }
-load.onclick=()=>draw(0);
-up.onclick=()=>{if(active){site.value=active;draw(Math.max(0,offset-600));}};
-down.onclick=()=>{if(active){site.value=active;draw(Math.min(3000,offset+600));}};
-site.onchange=()=>{active='';offset=0;up.disabled=down.disabled=true;preview.hidden=true;address.textContent='プレビュー待機中';status.textContent='画面を描画を押してね。';};
+function act(a){if(session&&!busy)return request('/api/action',a);}
+open.onclick=()=>request('/api/session',{site:site.value});
+stop.onclick=()=>request('/api/close',{});
+preview.onclick=e=>{
+ const r=preview.getBoundingClientRect();
+ const x=Math.min(1099,Math.max(0,Math.floor((e.clientX-r.left)*1100/r.width)));
+ const y=Math.min(719,Math.max(0,Math.floor((e.clientY-r.top)*720/r.height)));
+ act({type:'click',x,y});
+};
+preview.addEventListener('wheel',e=>{
+ if(!session)return;e.preventDefault();wheel+=e.deltaY;
+ clearTimeout(wheelTimer);wheelTimer=setTimeout(()=>{const dy=Math.max(-1500,Math.min(1500,Math.round(wheel)));wheel=0;if(dy)act({type:'scroll',dy});},180);
+},{passive:false});
+el('back').onclick=()=>act({type:'back'});
+el('forward').onclick=()=>act({type:'forward'});
+el('reload').onclick=()=>act({type:'reload'});
+el('up').onclick=()=>act({type:'scroll',dy:-600});
+el('down').onclick=()=>act({type:'scroll',dy:600});
+el('send').onclick=()=>{const input=el('typing');if(input.value&&!busy){act({type:'text',text:input.value});input.value='';}};
+el('enter').onclick=()=>act({type:'key',key:'Enter'});
+window.addEventListener('pagehide',()=>{
+ if(session)fetch('/api/close',{method:'POST',headers:{'Content-Type':'application/json','X-Session-Id':session},body:'{}',keepalive:true}).catch(()=>{});
+});
+refresh();
 </script>
 </html>
