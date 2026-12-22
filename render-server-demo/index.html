@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Render 通信デモ</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101522;color:#edf3ff;font:16px system-ui,sans-serif}main{max-width:650px;margin:8vh auto;padding:24px}h1{font-size:30px}p{line-height:1.7;color:#b7c6de}.route{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:24px 0}.box{background:#202b40;border:1px solid #394963;border-radius:14px;padding:16px 10px;text-align:center;flex:1}.arrow{color:#72d9ff}button{background:#77dcff;color:#101522;font-weight:bold;border:0;padding:14px 20px;border-radius:12px;font-size:16px;cursor:pointer}button:disabled{opacity:.6}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#202b40;padding:18px;border-radius:12px;min-height:70px}small{color:#b7c6de}
+</style>
+<main>
+<small>SERVER NETWORK DEMO</small>
+<h1>Render 通信デモ</h1>
+<p>ボタンを押すと、このページのサーバーが GitHub の公開 API に通信し、結果を返します。</p>
+<div class="route"><div class="box">自分の<br>ブラウザ</div><span class="arrow">→</span><div class="box">Render<br>サーバー</div><span class="arrow">→</span><div class="box">公開 API</div></div>
+<button id="run">サーバー通信を試す</button>
+<p id="state" role="status">待機中</p>
+<pre id="result">ここに結果が表示されます。</pre>
+<small>通信先は固定の公開 API です。実行環境がローカルの場合はローカル PC が通信します。</small>
+</main>
+<script>
+const button=document.getElementById('run'), state=document.getElementById('state'), result=document.getElementById('result');
+button.onclick=async()=>{
+ button.disabled=true;state.textContent='サーバーが通信中…';
+ try{
+  const r=await fetch('/api/demo',{cache:'no-store'});
+  if(!r.ok) throw Error('HTTP '+r.status);
+  const data=await r.json();
+  state.textContent='通信成功';result.textContent='実行環境: '+data.environment+'\n通信先: '+data.destination+'\n結果: '+data.message;
+ }catch(e){state.textContent='通信できませんでした';result.textContent=String(e)+'\nサーバーのログや起動状態を確認してください。';}
+ finally{button.disabled=false;}
+};
+</script>
+</html>
