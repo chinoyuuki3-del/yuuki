@@ -2,31 +2,56 @@
 <html lang="ja">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Render 通信デモ</title>
+<title>Render サイト画面プレビュー</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#101522;color:#edf3ff;font:16px system-ui,sans-serif}main{max-width:650px;margin:8vh auto;padding:24px}h1{font-size:30px}p{line-height:1.7;color:#b7c6de}.route{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:24px 0}.box{background:#202b40;border:1px solid #394963;border-radius:14px;padding:16px 10px;text-align:center;flex:1}.arrow{color:#72d9ff}button{background:#77dcff;color:#101522;font-weight:bold;border:0;padding:14px 20px;border-radius:12px;font-size:16px;cursor:pointer}button:disabled{opacity:.6}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#202b40;padding:18px;border-radius:12px;min-height:70px}small{color:#b7c6de}
+*{box-sizing:border-box}body{margin:0;background:#101522;color:#edf3ff;font:16px system-ui,sans-serif}main{max-width:1150px;margin:3vh auto;padding:20px}h1{font-size:clamp(24px,5vw,38px);margin:12px 0}p,small{color:#b7c6de;line-height:1.6}.controls{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:20px 0}button,select{font:inherit;border:1px solid #465774;border-radius:10px;padding:12px;background:#202b40;color:white}button{cursor:pointer;background:#77dcff;color:#101522;font-weight:bold}button:disabled{opacity:.5}.screen{border:1px solid #394963;border-radius:16px;overflow:hidden;background:#202b40;min-height:130px}.bar{padding:12px 16px;background:#27334a;overflow-wrap:anywhere}img{display:block;width:100%;height:auto}img[hidden]{display:none}a{color:#77dcff}
 </style>
 <main>
-<small>SERVER NETWORK DEMO</small>
-<h1>Render 通信デモ</h1>
-<p>ボタンを押すと、このページのサーバーが Example.com の公開ページ に通信し、結果を返します。</p>
-<div class="route"><div class="box">自分の<br>ブラウザ</div><span class="arrow">→</span><div class="box">Render<br>サーバー</div><span class="arrow">→</span><div class="box">公開ページ</div></div>
-<button id="run">サーバー通信を試す</button>
-<p id="state" role="status">待機中</p>
-<pre id="result">ここに結果が表示されます。</pre>
-<small>通信先は固定の公開ページ です。実行環境がローカルの場合はローカル PC が通信します。</small>
+<small>RENDER · WEB PREVIEW</small>
+<h1>サイト画面プレビュー</h1>
+<p>Render のブラウザで公開サイトを描画して、画像で表示します。</p>
+<div class="controls">
+<label for="site">サイト</label>
+<select id="site">
+<option value="wikipedia">Wikipedia</option>
+<option value="nasa">NASA</option>
+<option value="iana">IANA</option>
+<option value="example">Example.com</option>
+</select>
+<button id="load">画面を描画</button>
+<button id="up" disabled>↑ 上へ</button>
+<button id="down" disabled>↓ 下へ</button>
+</div>
+<p id="status" role="status">サイトを選んで「画面を描画」を押してね。</p>
+<div class="screen">
+<div class="bar" id="address">プレビュー待機中</div>
+<img id="preview" hidden alt="Render で描画したサイト画面">
+</div>
+<p>表示は読み取り専用の画像です。JavaScript やログインは実行しません。描画に少し時間がかかることがあります。</p>
 </main>
 <script>
-const button=document.getElementById('run'), state=document.getElementById('state'), result=document.getElementById('result');
-button.onclick=async()=>{
- button.disabled=true;state.textContent='サーバーが通信中…';
+const urls={wikipedia:'https://www.wikipedia.org/',nasa:'https://www.nasa.gov/',iana:'https://www.iana.org/',example:'https://example.com/'};
+const site=document.querySelector('#site'),load=document.querySelector('#load'),up=document.querySelector('#up'),down=document.querySelector('#down'),status=document.querySelector('#status'),preview=document.querySelector('#preview'),address=document.querySelector('#address');
+let offset=0,active='',objectUrl='';
+async function draw(y){
+ const selected=site.value;
+ [site,load,up,down].forEach(x=>x.disabled=true);
+ status.textContent='Render で描画中…';
  try{
-  const r=await fetch('/api/demo',{cache:'no-store'});
-  if(!r.ok) throw Error('HTTP '+r.status);
-  const data=await r.json();
-  state.textContent='通信成功';result.textContent='実行環境: '+data.environment+'\n通信先: '+data.destination+'\n結果: '+data.message;
- }catch(e){state.textContent='通信できませんでした';result.textContent=String(e)+'\nサーバーのログや起動状態を確認してください。';}
- finally{button.disabled=false;}
-};
+  const res=await fetch('/api/preview?site='+selected+'&offset='+y);
+  if(!res.ok)throw Error(await res.text());
+  const blob=await res.blob();
+  if(objectUrl)URL.revokeObjectURL(objectUrl);
+  objectUrl=URL.createObjectURL(blob);
+  preview.src=objectUrl;preview.hidden=false;offset=y;active=selected;
+  address.textContent=urls[selected]+' · '+y+' px';
+  status.textContent='描画できました！';
+ }catch(e){status.textContent='描画失敗 '+e.message;}
+ finally{site.disabled=false;load.disabled=false;up.disabled=!active||offset===0;down.disabled=!active||offset>=3000;}
+}
+load.onclick=()=>draw(0);
+up.onclick=()=>{if(active){site.value=active;draw(Math.max(0,offset-600));}};
+down.onclick=()=>{if(active){site.value=active;draw(Math.min(3000,offset+600));}};
+site.onchange=()=>{active='';offset=0;up.disabled=down.disabled=true;preview.hidden=true;address.textContent='プレビュー待機中';status.textContent='画面を描画を押してね。';};
 </script>
 </html>
