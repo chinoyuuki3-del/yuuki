@@ -3,8 +3,8 @@ const assert = require('node:assert/strict');
 const {createApp} = require('./server');
 test('serves page and fixed API, rejects other paths', async () => {
   const server = createApp(async url => {
-    assert.equal(url, 'https://api.github.com/zen');
-    return {ok:true, text:async()=> 'hello'};
+    assert.equal(url, 'https://example.com/');
+    return {ok:true, text:async()=> '<title>hello</title>'};
   });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const base='http://127.0.0.1:'+server.address().port;
