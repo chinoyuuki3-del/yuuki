@@ -4,41 +4,52 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Render 操作ブラウザ</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#101522;color:#edf3ff;font:16px system-ui,sans-serif}main{max-width:1150px;margin:2vh auto;padding:16px}h1{font-size:clamp(24px,5vw,38px);margin:10px 0}p,small{color:#b7c6de;line-height:1.5}.controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0}button,select,input{font:inherit;border:1px solid #465774;border-radius:9px;padding:10px;background:#202b40;color:white}button{cursor:pointer;background:#77dcff;color:#101522;font-weight:bold}button:disabled{opacity:.45;cursor:default}.screen{border:1px solid #394963;border-radius:14px;overflow:hidden;background:#202b40;min-height:100px}.bar{padding:10px 14px;background:#27334a;overflow-wrap:anywhere}img{display:block;width:100%;height:auto;cursor:crosshair;touch-action:pan-y}img[hidden]{display:none}input{flex:1;min-width:100px}
+*{box-sizing:border-box}body{margin:0;background:#101522;color:#edf3ff;font:16px system-ui,sans-serif}main{max-width:1150px;margin:2vh auto;padding:16px}h1{font-size:clamp(24px,5vw,38px);margin:10px 0}p,small{color:#b7c6de;line-height:1.5}.controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0}button,select,input,.link{font:inherit;border:1px solid #465774;border-radius:9px;padding:10px;background:#202b40;color:white}button{cursor:pointer;background:#77dcff;color:#101522;font-weight:bold}button:disabled{opacity:.45;cursor:default}.screen{border:1px solid #394963;border-radius:14px;overflow:hidden;background:#202b40;min-height:100px}.bar{padding:10px 14px;background:#27334a;overflow-wrap:anywhere}img{display:block;width:100%;height:auto;cursor:crosshair;touch-action:pan-y}img[hidden]{display:none}input{flex:1;min-width:120px}.link{color:#77dcff;text-decoration:none}.link[hidden]{display:none}
 </style>
 <main>
 <small>RENDER · INTERACTIVE BROWSER</small>
 <h1>操作できるサイト画面</h1>
-<p>サイトを開いて画像をクリックすると、Render 上のブラウザを操作できます。</p>
+<p>URLを入力して開くと、Render上で画面を表示します。</p>
 <div class="controls">
-<select id="site" aria-label="サイト">
-<option value="wikipedia">Wikipedia</option><option value="nasa">NASA</option>
-<option value="iana">IANA</option><option value="example">Example.com</option>
+<select id="site" aria-label="おすすめサイト">
+<option value="https://www.wikipedia.org/">Wikipedia</option>
+<option value="https://www.nasa.gov/">NASA</option>
+<option value="https://www.iana.org/">IANA</option>
+<option value="https://example.com/">Example.com</option>
 </select>
-<button id="open">開く</button><button id="stop" disabled>終了</button>
+<input id="url" type="url" aria-label="サイトの URL" value="https://www.wikipedia.org/" placeholder="https://">
+<button id="go">移動</button><button id="stop" disabled>終了</button>
 </div>
 <div class="controls">
 <button id="back" disabled>← 戻る</button><button id="forward" disabled>進む →</button>
 <button id="reload" disabled>更新</button><button id="up" disabled>↑</button><button id="down" disabled>↓</button>
+<a id="direct" class="link" href="https://www.wikipedia.org/" target="_blank" rel="noopener noreferrer">元サイトで開く・ログイン</a>
 </div>
 <div class="controls">
 <input id="typing" maxlength="200" placeholder="画面内の入力欄を選んでから文字を入力">
 <button id="send" disabled>入力</button><button id="enter" disabled>Enter</button>
 </div>
-<p id="state" role="status">サイトを選んで「開く」を押してね。</p>
+<p id="state" role="status">対応サイトの URL を入力して「移動」を押してね。</p>
 <div class="screen">
 <div class="bar" id="address">接続待機中</div>
 <img id="preview" hidden alt="操作するサイトの画面" draggable="false">
 </div>
-<p>画像をタップしてクリック。マウスホイールや ↑↓ でスクロールできます。JavaScript は無効です。操作終了後は「終了」を押してください。</p>
+<p>画像をクリックして操作できます。対応サイトの JavaScript を実行します。ログインやパスワード入力は元サイトを直接開いて行ってください。</p>
 </main>
 <script>
 const el=id=>document.getElementById(id);
-const site=el('site'),open=el('open'),stop=el('stop'),preview=el('preview'),state=el('state'),address=el('address');
+const site=el('site'),url=el('url'),go=el('go'),stop=el('stop'),preview=el('preview'),state=el('state'),address=el('address'),direct=el('direct');
 const controls=['back','forward','reload','up','down','send','enter'].map(el);
 let session='',busy=false,objectUrl='',wheel=0,wheelTimer;
+function normalize(raw){
+ try{
+  const u=new URL(/^[a-z]+:/i.test(raw)?raw:'https://'+raw);
+  return ['https:','http:'].includes(u.protocol)&&!u.username&&!u.password?u.href:'';
+ }catch{return '';}
+}
+function updateDirect(){const link=normalize(url.value.trim());direct.hidden=!link;if(link)direct.href=link;}
 function refresh(){
- site.disabled=busy||!!session;open.disabled=busy||!!session;stop.disabled=busy||!session;
+ site.disabled=go.disabled=url.disabled=busy;stop.disabled=busy||!session;
  controls.forEach(b=>b.disabled=busy||!session);
 }
 async function request(path,body){
@@ -52,13 +63,23 @@ async function request(path,body){
   const blob=await res.blob();
   if(objectUrl)URL.revokeObjectURL(objectUrl);
   objectUrl=URL.createObjectURL(blob);preview.src=objectUrl;preview.hidden=false;
-  address.textContent=decodeURIComponent(res.headers.get('X-Page-Url')||'');
+  const current=decodeURIComponent(res.headers.get('X-Page-Url')||'');
+  address.textContent=current;url.value=current;updateDirect();
   state.textContent='操作できます。';
  }catch(e){state.textContent=e.message||'通信できませんでした。';}
  finally{busy=false;refresh();}
 }
 function act(a){if(session&&!busy)return request('/api/action',a);}
-open.onclick=()=>request('/api/session',{site:site.value});
+go.onclick=()=>{
+ const target=normalize(url.value.trim());
+ if(!target){state.textContent='URL を確認してね。';return;}
+ url.value=target;updateDirect();
+ if(session)act({type:'navigate',url:target});
+ else request('/api/session',{url:target});
+};
+url.oninput=updateDirect;
+url.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();go.click();}};
+site.onchange=()=>{url.value=site.value;updateDirect();};
 stop.onclick=()=>request('/api/close',{});
 preview.onclick=e=>{
  const r=preview.getBoundingClientRect();
@@ -80,6 +101,6 @@ el('enter').onclick=()=>act({type:'key',key:'Enter'});
 window.addEventListener('pagehide',()=>{
  if(session)fetch('/api/close',{method:'POST',headers:{'Content-Type':'application/json','X-Session-Id':session},body:'{}',keepalive:true}).catch(()=>{});
 });
-refresh();
+updateDirect();refresh();
 </script>
 </html>
