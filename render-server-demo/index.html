@@ -4,7 +4,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Render 操作ブラウザ</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#101522;color:#edf3ff;font:16px system-ui,sans-serif}main{max-width:1150px;margin:2vh auto;padding:16px}h1{font-size:clamp(24px,5vw,38px);margin:10px 0}p,small{color:#b7c6de;line-height:1.5}.controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0}button,select,input,.link{font:inherit;border:1px solid #465774;border-radius:9px;padding:10px;background:#202b40;color:white}button{cursor:pointer;background:#77dcff;color:#101522;font-weight:bold}button:disabled{opacity:.45;cursor:default}.screen{border:1px solid #394963;border-radius:14px;overflow:hidden;background:#202b40;min-height:100px}.bar{padding:10px 14px;background:#27334a;overflow-wrap:anywhere}img{display:block;width:100%;height:auto;cursor:crosshair;touch-action:pan-y}img[hidden]{display:none}input{flex:1;min-width:120px}.link{color:#77dcff;text-decoration:none}.link[hidden]{display:none}
+*{box-sizing:border-box}body{margin:0;background:#101522;color:#edf3ff;font:16px system-ui,sans-serif}main{max-width:1150px;margin:2vh auto;padding:16px}h1{font-size:clamp(24px,5vw,38px);margin:10px 0}p,small{color:#b7c6de;line-height:1.5}.controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0}button,select,input,.link{font:inherit;border:1px solid #465774;border-radius:9px;padding:10px;background:#202b40;color:white}button{cursor:pointer;background:#77dcff;color:#101522;font-weight:bold}button:disabled{opacity:.45;cursor:default}.screen{border:1px solid #394963;border-radius:14px;overflow:hidden;background:#202b40;min-height:100px}.bar{padding:10px 14px;background:#27334a;overflow-wrap:anywhere}img{display:block;width:100%;height:auto;cursor:crosshair;touch-action:pan-y}img[hidden]{display:none}input{flex:1;min-width:120px}.link{color:#77dcff;text-decoration:none}.link[hidden]{display:none}.busy{display:inline-block;width:13px;height:13px;border:2px solid #536580;border-top-color:#77dcff;border-radius:50%;vertical-align:middle;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
 </style>
 <main>
 <small>RENDER · INTERACTIVE BROWSER</small>
@@ -23,13 +23,14 @@
 <div class="controls">
 <button id="back" disabled>← 戻る</button><button id="forward" disabled>進む →</button>
 <button id="reload" disabled>更新</button><button id="up" disabled>↑</button><button id="down" disabled>↓</button>
-<a id="direct" class="link" href="https://www.wikipedia.org/" target="_blank" rel="noopener noreferrer">元サイトで開く・ログイン</a>
+<a id="direct" class="link" href="https://www.wikipedia.org/" target="_blank" rel="noopener noreferrer">元サイトを開く</a>
+<a class="link" href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">ChatGPTを開く</a>
 </div>
 <div class="controls">
 <input id="typing" maxlength="200" placeholder="画面内の入力欄を選んでから文字を入力">
 <button id="send" disabled>入力</button><button id="enter" disabled>Enter</button>
 </div>
-<p id="state" role="status">対応サイトの URL を入力して「移動」を押してね。</p>
+<p id="state" role="status"><span id="busy" class="busy" hidden></span> <span id="stateText">対応サイトの URL を入力して「移動」を押してね。</span></p>
 <div class="screen">
 <div class="bar" id="address">接続待機中</div>
 <img id="preview" hidden alt="操作するサイトの画面" draggable="false">
@@ -38,9 +39,9 @@
 </main>
 <script>
 const el=id=>document.getElementById(id);
-const site=el('site'),url=el('url'),go=el('go'),stop=el('stop'),preview=el('preview'),state=el('state'),address=el('address'),direct=el('direct');
+const site=el('site'),url=el('url'),go=el('go'),stop=el('stop'),preview=el('preview'),stateText=el('stateText'),busyIcon=el('busy'),address=el('address'),direct=el('direct');
 const controls=['back','forward','reload','up','down','send','enter'].map(el);
-let session='',busy=false,objectUrl='',wheel=0,wheelTimer;
+let session='',busy=false,objectUrl='',wheel=0,wheelTimer,loadTimer,slowTimer;
 function normalize(raw){
  try{
   const u=new URL(/^[a-z]+:/i.test(raw)?raw:'https://'+raw);
@@ -54,26 +55,34 @@ function refresh(){
 }
 async function request(path,body){
  if(busy)return;
- busy=true;refresh();state.textContent='Render で処理中…';
+ busy=true;refresh();busyIcon.hidden=false;stateText.textContent='Render で処理中…';
+ clearTimeout(loadTimer);clearTimeout(slowTimer);
+ loadTimer=setTimeout(()=>{if(busy)stateText.textContent='Renderを起動中…しばらく待ってね。';},15000);
+ slowTimer=setTimeout(()=>{if(busy)stateText.textContent='読み込み中だよ。無料サーバーの起動で時間がかかることがあります。';},40000);
  try{
   const res=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json',...(session?{'X-Session-Id':session}:{})},body:JSON.stringify(body)});
   if(!res.ok){const err=await res.json().catch(()=>({error:'通信失敗'}));if(res.status===410||res.status===502){session='';preview.hidden=true;}throw Error(err.error);}
-  if(path==='/api/close'){session='';preview.hidden=true;address.textContent='接続待機中';state.textContent='終了しました。';return;}
+  if(path==='/api/close'){session='';preview.hidden=true;address.textContent='接続待機中';stateText.textContent='終了しました。';return;}
   session=res.headers.get('X-Session-Id')||session;
   const blob=await res.blob();
   if(objectUrl)URL.revokeObjectURL(objectUrl);
   objectUrl=URL.createObjectURL(blob);preview.src=objectUrl;preview.hidden=false;
   const current=decodeURIComponent(res.headers.get('X-Page-Url')||'');
   address.textContent=current;url.value=current;updateDirect();
-  state.textContent='操作できます。';
- }catch(e){state.textContent=e.message||'通信できませんでした。';}
- finally{busy=false;refresh();}
+  stateText.textContent='操作できます。';
+ }catch(e){stateText.textContent=e.message||'通信できませんでした。';}
+ finally{clearTimeout(loadTimer);clearTimeout(slowTimer);busy=false;busyIcon.hidden=true;refresh();}
 }
 function act(a){if(session&&!busy)return request('/api/action',a);}
 go.onclick=()=>{
  const target=normalize(url.value.trim());
- if(!target){state.textContent='URL を確認してね。';return;}
+ if(!target){stateText.textContent='URL を確認してね。';return;}
  url.value=target;updateDirect();
+ const host=new URL(target).hostname.toLowerCase();
+ if(host==='chatgpt.com'||host.endsWith('.chatgpt.com')||host==='chat.openai.com'){
+  stateText.textContent='ChatGPT は Render 画面では使えません。「ChatGPTを開く」から普段のブラウザで開いてね。';
+  return;
+ }
  if(session)act({type:'navigate',url:target});
  else request('/api/session',{url:target});
 };
