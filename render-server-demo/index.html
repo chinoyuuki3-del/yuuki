@@ -4,12 +4,13 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Render 操作ブラウザ</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#101522;color:#edf3ff;font:16px system-ui,sans-serif}main{max-width:1150px;margin:2vh auto;padding:16px}h1{font-size:clamp(24px,5vw,38px);margin:10px 0}p,small{color:#b7c6de;line-height:1.5}.controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0}button,select,input,.link{font:inherit;border:1px solid #465774;border-radius:9px;padding:10px;background:#202b40;color:white}button{cursor:pointer;background:#77dcff;color:#101522;font-weight:bold}button:disabled{opacity:.45;cursor:default}.screen{border:1px solid #394963;border-radius:14px;overflow:hidden;background:#202b40;min-height:100px}.bar{padding:10px 14px;background:#27334a;overflow-wrap:anywhere}img{display:block;width:100%;height:auto;cursor:crosshair;touch-action:pan-y}img[hidden]{display:none}input{flex:1;min-width:120px}.link{color:#77dcff;text-decoration:none}.link[hidden]{display:none}.busy{display:inline-block;width:13px;height:13px;border:2px solid #536580;border-top-color:#77dcff;border-radius:50%;vertical-align:middle;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+*{box-sizing:border-box}body{margin:0;background:#101522;color:#edf3ff;font:16px system-ui,sans-serif}main{max-width:1150px;margin:2vh auto;padding:16px}h1{font-size:clamp(24px,5vw,38px);margin:10px 0}p,small{color:#b7c6de;line-height:1.5}.controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0}button,select,input,.link{font:inherit;border:1px solid #465774;border-radius:9px;padding:10px;background:#202b40;color:white}button{cursor:pointer;background:#77dcff;color:#101522;font-weight:bold}button:disabled{opacity:.45;cursor:default}.screen{border:1px solid #394963;border-radius:14px;overflow:hidden;background:#202b40;min-height:100px}.bar{padding:10px 14px;background:#27334a;overflow-wrap:anywhere}img{display:block;width:100%;height:auto;cursor:crosshair;touch-action:pan-y}img[hidden]{display:none}input{flex:1;min-width:120px}.link{color:#77dcff;text-decoration:none}.link[hidden]{display:none}.architecture{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;margin:18px 0;padding:14px;border:1px solid #394963;border-radius:12px;background:#182236}.architecture div{display:grid;gap:5px}.architecture small{font-size:13px}.architecture .arrow{color:#77dcff;font-size:22px}@media(max-width:560px){.architecture{grid-template-columns:1fr}.architecture .arrow{transform:rotate(90deg);justify-self:center}}.busy{display:inline-block;width:13px;height:13px;border:2px solid #536580;border-top-color:#77dcff;border-radius:50%;vertical-align:middle;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
 </style>
 <main>
 <small>RENDER · INTERACTIVE BROWSER</small>
 <h1>操作できるサイト画面</h1>
-<p>URLを入力して開くと、Render上で画面を表示します。</p>
+<p>URLやクリック操作は君のPCでまとめて送信。サイトの読み込みと画面づくりはRenderが行います。</p>
+<section class="architecture" aria-label="処理の流れ"><div><b>君のPC</b><small>URL入力・クリック位置の計算<br>操作データをRenderへ送る</small></div><span class="arrow">→</span><div><b>Renderサーバー</b><small>公開サイトを読み込んで描画<br>画面画像を君のPCへ返す</small></div></section>
 <div class="controls">
 <select id="site" aria-label="おすすめサイト">
 <option value="https://www.wikipedia.org/">Wikipedia</option>
@@ -55,10 +56,10 @@ function refresh(){
 }
 async function request(path,body){
  if(busy)return;
- busy=true;refresh();busyIcon.hidden=false;stateText.textContent='Render で処理中…';
+ busy=true;refresh();busyIcon.hidden=false;stateText.textContent='君のPCで操作をまとめて、Renderへ送信中…';
  clearTimeout(loadTimer);clearTimeout(slowTimer);
- loadTimer=setTimeout(()=>{if(busy)stateText.textContent='Renderを起動中…しばらく待ってね。';},15000);
- slowTimer=setTimeout(()=>{if(busy)stateText.textContent='読み込み中だよ。無料サーバーの起動で時間がかかることがあります。';},40000);
+ loadTimer=setTimeout(()=>{if(busy)stateText.textContent='Renderがサイトを読み込んでいるよ…';},15000);
+ slowTimer=setTimeout(()=>{if(busy)stateText.textContent='画面を描画中だよ。Renderから画像が戻るまで待ってね。';},40000);
  try{
   const res=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json',...(session?{'X-Session-Id':session}:{})},body:JSON.stringify(body)});
   if(!res.ok){const err=await res.json().catch(()=>({error:'通信失敗'}));if(res.status===410||res.status===502){session='';preview.hidden=true;}throw Error(err.error);}
